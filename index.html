@@ -562,7 +562,7 @@
         <h1>게임 허브</h1>
         <p>내가 만든 게임과 사이트를 한곳에 모아둔 런처입니다. 카드를 누르면 해당 사이트로 이동합니다.</p>
       </div>
-      <div class="badge">15개 사이트</div>
+      <div class="badge">16개 사이트</div>
     </header>
 
 
@@ -620,6 +620,15 @@
         <div class="open">열기 <span>새 창 이동 →</span></div>
       </a>
 
+
+      <a class="card recommended" href="https://matt2012minookang-beep.github.io/fight-game/" target="_blank" rel="noopener noreferrer" data-category="게임" data-keywords="fight-game 격투게임 격투 픽셀 클라시 파이터 캐릭터 공격 스킬 AI 대전 추천 게임">
+        <div class="tag-row"><span class="tag recommend">추천</span><span class="tag category">게임</span></div>
+        <div class="icon">🥊</div>
+        <h2>격투게임</h2>
+        <div class="repo">fight-game</div>
+        <p class="desc">파이터를 고르고 강화하며 AI와 대결하는 픽셀 격투 게임.</p>
+        <div class="open">열기 <span>새 창 이동 →</span></div>
+      </a>
 
       <a class="card recommended" href="https://matt2012minookang-beep.github.io/tower-defence/" target="_blank" rel="noopener noreferrer" data-category="게임" data-keywords="tower-defence 타워디펜스 타워 디펜스 방어 웨이브 화살탑 목검 추천 게임">
         <div class="tag-row"><span class="tag recommend">추천</span><span class="tag category">게임</span></div>
@@ -779,11 +788,13 @@
     <form method="dialog" id="hubLoginForm">
       <h2>게임 허브 로그인</h2>
       <p class="hub-small">처음 입력한 닉네임은 자동 가입됩니다. 기존 닉네임은 같은 비밀번호로 로그인합니다.</p>
-      <label for="hubNick">닉네임</label><input id="hubNick" maxlength="20" autocomplete="username" required>
-      <label for="hubPw">비밀번호</label><input id="hubPw" type="password" maxlength="128" minlength="4" autocomplete="current-password" required>
+      <div id="hubCredentialsBox">
+        <label for="hubNick">닉네임</label><input id="hubNick" maxlength="20" autocomplete="username" required>
+        <label for="hubPw">비밀번호</label><input id="hubPw" type="password" maxlength="128" autocomplete="current-password" required>
+      </div>
       <div id="hubAdminCodeBox" hidden>
-        <label for="hubDateCode">관리자 인증 코드 (한국 날짜 8자리)</label>
-        <input id="hubDateCode" inputmode="numeric" placeholder="YYYYMMDD" maxlength="10">
+        <label for="hubSecretCode">인증 코드</label>
+        <input id="hubSecretCode" type="password" inputmode="numeric" autocomplete="off" maxlength="32" aria-label="인증 코드">
       </div>
       <p id="hubLoginError" class="hub-small hub-off" role="alert"></p>
       <menu><button type="button" class="hub-btn" id="hubCloseDialog">취소</button><button type="submit" class="hub-btn primary" id="hubSubmitLogin">로그인 / 가입</button></menu>
@@ -807,6 +818,7 @@
     const allOrder = [
       "acorn-game",
       "tower-defence",
+      "fight-game",
       "roglike",
       "chatgpt-novel",
       "cardaction-game",
@@ -1006,36 +1018,72 @@
       if(!hubBase){hubSetStatus("게임은 바로 이용할 수 있어요. 온라인 로그인은 파이썬 서버에서 열린 게임 허브 또는 공개 HTTPS 서버 연결이 필요합니다.");return;}
       try{
         const info=await hubApi("/api/health","GET",null,false);
-        hubSetStatus("🟢 서버 연결됨 · 한국 기준 "+info.day+" · 방문 통계 활성화",true);
+        hubSetStatus("🟢 서버 연결됨 · 방문 통계 활성화",true);
         await Promise.all([hubRefreshStats(),hubRefreshAccount()]);
       }catch(err){
         hubSetStatus("🔴 서버 연결 안 됨: "+err.message+" (게임 링크는 계속 열 수 있습니다)");
       }
     }
     const hubDialog=hubEl("hubLoginDialog");
+    let hubAdminChallenge="";
+    function hubResetLoginSteps(){
+      hubAdminChallenge="";
+      hubEl("hubCredentialsBox").hidden=false;
+      hubEl("hubAdminCodeBox").hidden=true;
+      hubEl("hubNick").disabled=false;
+      hubEl("hubPw").disabled=false;
+      hubEl("hubSecretCode").required=false;
+      hubEl("hubSecretCode").value="";
+      hubEl("hubSubmitLogin").textContent="로그인 / 가입";
+    }
     hubEl("hubLoginBtn").addEventListener("click",()=>{
+      hubResetLoginSteps();
       hubEl("hubLoginError").textContent=hubBase ? "" : "현재 웹사이트에 공개 로그인 서버가 연결되지 않았습니다. 게임 허브는 로그인 없이 사용할 수 있습니다.";
       hubDialog.showModal();
     });
     hubEl("hubCloseDialog").addEventListener("click",()=>hubDialog.close());
-    hubEl("hubNick").addEventListener("input",()=>{
-      hubEl("hubAdminCodeBox").hidden=hubEl("hubNick").value.trim().toLowerCase()!=="고쓰비";
-    });
+    hubDialog.addEventListener("close",hubResetLoginSteps);
     hubEl("hubLoginForm").addEventListener("submit",async event=>{
       event.preventDefault();
       const btn=hubEl("hubSubmitLogin");btn.disabled=true;
+      hubEl("hubLoginError").textContent="";
       try{
-        const data=await hubApi("/api/login","POST",{
-          nickname:hubEl("hubNick").value.trim(),
-          password:hubEl("hubPw").value,
-          date_code:hubEl("hubDateCode").value.trim()
-        },false);
+        let data;
+        if(hubAdminChallenge){
+          // 서버가 1차 비밀번호를 확인한 경우에만 2차 코드를 전송함.
+          data=await hubApi("/api/admin/verify","POST",{
+            challenge:hubAdminChallenge,
+            code:hubEl("hubSecretCode").value.trim()
+          },false);
+        } else {
+          data=await hubApi("/api/login","POST",{
+            nickname:hubEl("hubNick").value.trim(),
+            password:hubEl("hubPw").value
+          },false);
+          if(data.admin_challenge && data.challenge){
+            hubAdminChallenge=data.challenge;
+            hubEl("hubNick").disabled=true;
+            hubEl("hubPw").disabled=true;
+            hubEl("hubCredentialsBox").hidden=true;
+            hubEl("hubAdminCodeBox").hidden=false;
+            hubEl("hubSecretCode").required=true;
+            hubEl("hubPw").value="";
+            btn.textContent="인증하기";
+            hubEl("hubLoginError").textContent="인증 코드를 입력하세요.";
+            hubEl("hubSecretCode").focus();
+            return;
+          }
+        }
+        if(!data.token) throw new Error("로그인 처리에 실패했습니다.");
         hubToken=data.token;localStorage.setItem(HUB_TOKEN_STORAGE,hubToken);
-        hubEl("hubPw").value="";hubEl("hubDateCode").value="";
+        hubEl("hubPw").value="";
+        hubEl("hubSecretCode").value="";
         hubDialog.close();await hubRefreshAccount();
         hubSetStatus("🟢 로그인 완료 · 방문 기록이 계정에 저장됩니다.",true);
-      }catch(err){hubEl("hubLoginError").textContent=err.message;}
-      finally{btn.disabled=false;}
+      }catch(err){
+        hubEl("hubLoginError").textContent=err.message;
+        if(hubAdminChallenge && /다시 로그인/.test(err.message))hubResetLoginSteps();
+      }finally{btn.disabled=false;}
     });
     hubEl("hubLogoutBtn").addEventListener("click",async ()=>{
       try{await hubApi("/api/logout","POST",{},true);}catch(_){}
